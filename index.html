@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Focus Timer</title>
+<link rel="icon" href="1.jpeg" type="image/png">
+
+<style>
+
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+}
+
+body{
+background:#121212;
+overflow:hidden;
+font-family:Consolas, monospace;
+color:#c9d1d9;
+}
+
+canvas{
+position:fixed;
+inset:0;
+}
+
+/* START SCREEN */
+
+#startScreen{
+position:fixed;
+inset:0;
+display:flex;
+align-items:center;
+justify-content:center;
+background:#0d1117;
+z-index:100;
+}
+
+#startBtn{
+
+padding:16px 34px;
+
+background:#161b22;
+color:#c9d1d9;
+
+border:1px solid #30363d;
+border-radius:10px;
+
+cursor:pointer;
+
+font-size:15px;
+
+transition:.25s;
+}
+
+#startBtn:hover{
+border-color:#01091c;
+box-shadow:0 0 20px rgba(2, 97, 25, 0.25);
+}
+
+/* TIMER BOX */
+
+.centerUI{
+
+position:fixed;
+
+top:50%;
+left:50%;
+
+transform:translate(-50%,-50%);
+
+text-align:center;
+
+display:none;
+
+z-index:50;
+}
+
+.timerBox{
+
+background:#161b22;
+
+border:1px solid #30363d;
+
+border-radius:14px;
+
+padding:22px 30px;
+
+backdrop-filter:blur(10px);
+
+box-shadow:
+0 0 40px rgba(0,0,0,.4),
+0 0 20px rgba(88,166,255,.08);
+
+}
+
+#timer{
+
+font-size:48px;
+
+letter-spacing:2px;
+
+color:#58a6ff;
+
+margin-bottom:14px;
+
+text-shadow:0 0 20px rgba(88,166,255,.25);
+
+}
+
+/* BUTTONS */
+
+.controls{
+
+display:flex;
+gap:10px;
+justify-content:center;
+flex-wrap:wrap;
+
+}
+
+.controls button{
+
+padding:10px 16px;
+
+background:#010a18;
+
+color:#c9d1d9;
+
+border:1px solid #30363d;
+
+border-radius:8px;
+
+cursor:pointer;
+
+transition:.25s;
+
+}
+
+.controls button:hover{
+
+border-color:#045225;
+
+transform:translateY(-2px);
+
+}
+
+.footer{
+
+position:fixed;
+
+bottom:15px;
+left:50%;
+
+transform:translateX(-50%);
+
+font-size:12px;
+
+opacity:.4;
+
+}
+
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="startScreen">
+<button id="startBtn">
+START
+</button>
+</div>
+
+<div class="centerUI" id="centerUI">
+
+<div class="timerBox">
+
+<div id="timer">
+00:00:00
+</div>
+
+<div class="controls">
+
+<button id="pauseBtn">
+Pause
+</button>
+
+<button id="stopBtn">
+Stop
+</button>
+
+<button id="restartBtn">
+Restart
+</button>
+
+</div>
+
+</div>
+
+</div>
+
+<div class="footer">
+Focus Timer
+</div>
+
+<script>
+
+const canvas =
+document.getElementById("canvas");
+
+const ctx =
+canvas.getContext("2d");
+
+function resize(){
+
+canvas.width =
+window.innerWidth;
+
+canvas.height =
+window.innerHeight;
+
+}
+
+resize();
+
+window.addEventListener(
+"resize",
+resize
+);
+
+/* TIMER */
+
+let running=false;
+
+let paused=false;
+
+let startTime=0;
+
+let pauseStart=0;
+
+let totalPaused=0;
+
+/* BALLS */
+
+const balls=[];
+
+/* CREATE BALL */
+
+function createBall(){
+
+const angle =
+Math.random()*Math.PI*2;
+
+const speed = 3.8;
+
+return{
+
+x:
+Math.random()*canvas.width,
+
+y:
+Math.random()*canvas.height,
+
+vx:
+Math.cos(angle)*speed,
+
+vy:
+Math.sin(angle)*speed,
+
+r:16
+
+};
+
+}
+
+/* FIRST BALL */
+
+balls.push(
+createBall()
+);
+
+let lastSpawn=0;
+
+/* FORMAT */
+
+function formatTime(sec){
+
+const h =
+Math.floor(sec/3600);
+
+const m =
+Math.floor((sec%3600)/60);
+
+const s =
+Math.floor(sec%60);
+
+return (
+String(h).padStart(2,"0")
++":"
++
+String(m).padStart(2,"0")
++":"
++
+String(s).padStart(2,"0")
+);
+
+}
+
+/* REAL COLLISION */
+
+function collide(a,b){
+
+const dx =
+b.x-a.x;
+
+const dy =
+b.y-a.y;
+
+const distance =
+Math.hypot(dx,dy);
+
+const minDistance =
+a.r+b.r;
+
+if(distance < minDistance){
+
+const nx =
+dx/distance;
+
+const ny =
+dy/distance;
+
+const overlap =
+minDistance-distance;
+
+a.x -= nx*overlap*0.5;
+a.y -= ny*overlap*0.5;
+
+b.x += nx*overlap*0.5;
+b.y += ny*overlap*0.5;
+
+const dvx =
+b.vx-a.vx;
+
+const dvy =
+b.vy-a.vy;
+
+const impact =
+dvx*nx+dvy*ny;
+
+if(impact > 0)
+return;
+
+const restitution = 0.98;
+
+const impulse =
+-(1+restitution)
+*
+impact
+/
+2;
+
+const ix =
+impulse*nx;
+
+const iy =
+impulse*ny;
+
+a.vx -= ix;
+a.vy -= iy;
+
+b.vx += ix;
+b.vy += iy;
+}
+
+}
+document
+.getElementById("startBtn")
+.onclick=()=>{
+
+running=true;
+
+startTime=
+performance.now();
+
+document
+.getElementById("startScreen")
+.style.display="none";
+
+document
+.getElementById("centerUI")
+.style.display="block";
+
+};
+
+/* PAUSE */
+
+document
+.getElementById("pauseBtn")
+.onclick=()=>{
+
+if(!running) return;
+
+paused=!paused;
+
+if(paused){
+
+pauseStart=
+performance.now();
+
+this.textContent="Continue";
+
+}else{
+
+totalPaused +=
+performance.now()-pauseStart;
+
+document
+.getElementById("pauseBtn")
+.textContent="Pause";
+
+}
+
+};
+
+/* STOP */
+
+document
+.getElementById("stopBtn")
+.onclick=()=>{
+
+running=false;
+
+};
+
+/* RESTART */
+
+document
+.getElementById("restartBtn")
+.onclick=()=>{
+
+running=true;
+
+paused=false;
+
+totalPaused=0;
+
+startTime=
+performance.now();
+
+lastSpawn=0;
+
+balls.length=0;
+
+balls.push(
+createBall()
+);
+
+document
+.getElementById("pauseBtn")
+.textContent="Pause";
+
+};
+
+/* UPDATE */
+
+function update(){
+
+if(!running || paused)
+return;
+
+const now =
+
+(
+performance.now()
+-
+startTime
+-
+totalPaused
+)
+/1000;
+
+/* TIMER */
+
+document
+.getElementById("timer")
+.textContent=
+formatTime(now);
+
+/* NEW BALL EVERY 60 SEC */
+
+if(
+now - lastSpawn >= 60 &&
+balls.length < 3
+){
+
+balls.push(
+createBall()
+);
+
+lastSpawn = now;
+
+}
+
+/* MOVE BALLS */
+
+for(
+let b of balls
+){
+
+b.x += b.vx;
+b.y += b.vy;
+
+/* KEEP SPEED CONSTANT */
+
+const targetSpeed=3.8;
+
+const speed=
+Math.hypot(
+b.vx,
+b.vy
+);
+
+b.vx=
+(b.vx/speed)
+*
+targetSpeed;
+
+b.vy=
+(b.vy/speed)
+*
+targetSpeed;
+
+/* WALL COLLISION */
+
+if(
+b.x+b.r >
+canvas.width
+){
+
+b.x=
+canvas.width-b.r;
+
+b.vx*=-1;
+
+}
+
+if(
+b.x-b.r < 0
+){
+
+b.x=b.r;
+
+b.vx*=-1;
+
+}
+
+if(
+b.y+b.r >
+canvas.height
+){
+
+b.y=
+canvas.height-b.r;
+
+b.vy*=-1;
+
+}
+
+if(
+b.y-b.r < 0
+){
+
+b.y=b.r;
+
+b.vy*=-1;
+
+}
+
+}
+
+/* BALL COLLISIONS */
+
+for(
+let i=0;
+i<balls.length;
+i++
+){
+
+for(
+let j=i+1;
+j<balls.length;
+j++
+){
+
+collide(
+balls[i],
+balls[j]
+);
+
+}
+
+}
+
+}
+
+/* DRAW */
+
+function draw(){
+
+requestAnimationFrame(
+draw
+);
+
+/* TRAIL EFFECT */
+
+ctx.fillStyle=
+"rgba(13,17,23,0.18)";
+
+ctx.fillRect(
+0,
+0,
+canvas.width,
+canvas.height
+);
+
+update();
+
+/* DRAW BALLS */
+
+for(
+let b of balls
+){
+
+/* GLOW */
+
+ctx.beginPath();
+
+ctx.arc(
+b.x,
+b.y,
+b.r,
+0,
+Math.PI*2
+);
+
+ctx.fillStyle=
+"#58a6ff";
+
+ctx.shadowColor=
+"#58a6ff";
+
+ctx.shadowBlur=20;
+
+ctx.fill();
+
+/* OUTLINE */
+
+ctx.beginPath();
+
+ctx.arc(
+b.x,
+b.y,
+b.r,
+0,
+Math.PI*2
+);
+
+ctx.lineWidth=1.5;
+
+ctx.strokeStyle=
+"rgba(255,255,255,.15)";
+
+ctx.stroke();
+
+}
+
+}
+
+draw();
+
+</script>
+
+</body>
+</html>
